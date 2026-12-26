@@ -1,0 +1,107 @@
+services:
+  mongo:
+    image: mongo:7
+    container_name: mongo
+    restart: unless-stopped
+    ports:
+      - 27017:27017
+    volumes:
+      - mongo_data:/data/db
+  redis:
+    image: redis:latest
+    command: redis-server
+    restart: unless-stopped
+    ports:
+      - 6379:6379
+    volumes: 
+      - redis:/var/lib/redis
+  api:
+    container_name: api 
+    restart: unless-stopped
+    image: api_prod:1.0.0
+    environment:
+      - PORT=3000
+      - MONGO_URI=mongodb://mongo:27017/wavefront
+      - STORAGE_PROVIDER=local
+    volumes:
+      - uploads:/usr/src/server/uploads
+    build:
+      context: server
+      target: Server
+      dockerfile: Dockerfile
+    ports:
+      - 3000:3000
+    depends_on:
+      - redis
+      - mongo
+  client:
+    container_name: client 
+    image: client_prod:1.0.0
+    environment:
+      - VITE_SERVER_URL=http://localhost/api
+    build:
+      context: client
+      target: Client
+      dockerfile: Dockerfile
+    ports:
+      - 5173:5173
+    volumes:
+      - prod_client:/usr/src/app/dist
+    depends_on:
+      - redis 
+      - api
+  nginx:
+    image: nginx:1.21.0-alpine
+    container_name: nginx
+    restart: always
+    tty: true
+    ports: 
+      - "80:80"
+    volumes:
+      - ./nginx:/etc/nginx/conf.d
+      - prod_client:/usr/share/nginx/html
+      # - ./certbot/conf:/etc/letsencrypt
+      # - ./certbot/www:/var/www/certbot
+    depends_on:
+      - api
+      - client
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      - api
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    restart: unless-stopped
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+  # certbot:
+  #   image: certbot/certbot
+  #   container_name: certbot
+  #   volumes: 
+  #     - ./certbot/conf:/etc/letsencrypt
+  #     - ./certbot/www:/var/www/certbot
+  #   command: certonly --webroot -w /var/www/certbot --force-renewal --email mail -d domain --agree-tos
+
+volumes:
+  mongo_data:
+  redis:
+  uploads:
+  prod_client:
+  prometheus_data:
+  grafana_data:
